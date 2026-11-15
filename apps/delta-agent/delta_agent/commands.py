@@ -6,13 +6,15 @@ from pydantic import ValidationError
 from delta_contracts.devices import CommandMessage, CommandResult, PAYLOAD_SCHEMAS
 from .platforms.base import BasePlatformAdapter
 from .window_actions import WindowNotFoundError
+from .terminal import ExecutionDenied
 from delta_contracts.workspace_files import FileStore, FileConflict, permitted_source, search_files, pack, validate_content, MAX_FILE
 
 
 class CommandExecutor:
-    def __init__(self, platform: BasePlatformAdapter, allowed_roots: list[str], capabilities=None, allowed_apps=None, permission=None, confirm=None):
+    def __init__(self, platform: BasePlatformAdapter, allowed_roots: list[str], capabilities=None, allowed_apps=None, permission=None, confirm=None, terminal=None):
         self.permission = permission or (lambda action: "ask" if action == "capture_screen" else "allow")
         self.confirm = confirm
+        self.terminal = terminal
         self.platform = platform
         self.allowed_roots = [Path(root).expanduser().resolve() for root in allowed_roots]
         self.file_store = FileStore(Path.home()/'.delta-agent-desktop/workspaces')
@@ -65,7 +67,17 @@ class CommandExecutor:
                 return CommandResult(command_id=command_id, success=False,
                     message='Запрос больше не действителен.', error_code='COMMAND_EXPIRED').model_dump()
             data = {}
-            if command.action == 'workspace_files':
+            if command.action in {'run_command', 'command_access'}:
+                if self.terminal is None:
+                    raise ExecutionDenied('Команды не разрешены на этом компьютере.')
+                if command.action == 'command_access':
+                    data = self.terminal.public()
+                else:
+                    data = self.terminal.execute(payload, expired)
+                    error = data['termination'] or ('COMMAND_FAILED' if data['exit_code'] != 0 else None)
+                    return CommandResult(command_id=command_id, success=error is None,
+                        message=f"Команда завершена: {error or 'exit 0'}.", error_code=error, data=data).model_dump()
+            elif command.action == 'workspace_files':
                 data = self.file_store.execute(payload)
             elif command.action == 'search_files':
                 data = search_files(payload.query, self.allowed_roots, expired)
@@ -100,6 +112,8 @@ class CommandExecutor:
             return CommandResult(command_id=command_id, success=False, message='Файл изменился. Обновите содержимое перед сохранением.', error_code='FILE_CONFLICT').model_dump()
         except FileNotFoundError:
             return CommandResult(command_id=command_id, success=False, message='Файл не найден.', error_code='FILE_NOT_FOUND').model_dump()
+        except ExecutionDenied as error:
+            return CommandResult(command_id=command_id, success=False, message=str(error), error_code='COMMAND_DENIED').model_dump()
         except (ValidationError, ValueError):
             return CommandResult(command_id=command_id, success=False, message="Command rejected by Agent policy",
                                  error_code="INVALID_COMMAND").model_dump()

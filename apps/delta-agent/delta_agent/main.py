@@ -28,14 +28,14 @@ def persistent_uid(directory: Path) -> str:
 
 
 async def run_agent(url: str, token: str, name: str | None, config_dir: Path, allowed_roots: list[str],
-                    *, capabilities=None, allowed_apps=None, on_event=None, adapter=None, permission=None, confirm=None):
+                    *, capabilities=None, allowed_apps=None, on_event=None, adapter=None, permission=None, confirm=None, terminal=None):
     def event(kind, **data):
         if on_event:
             on_event({'event': kind, **data})
     adapter = adapter or get_platform()
     capabilities = adapter.capabilities if capabilities is None else capabilities
     info = adapter.get_system_info()
-    executor = CommandExecutor(adapter, allowed_roots, capabilities, allowed_apps, permission, confirm)
+    executor = CommandExecutor(adapter, allowed_roots, capabilities, allowed_apps, permission, confirm, terminal)
     from delta_contracts.workspace_files import FileStore
     executor.file_store = FileStore(config_dir/"workspaces")
     delay = 1

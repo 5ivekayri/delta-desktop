@@ -235,10 +235,12 @@ class AgentWorker(QThread):
                 adapter.capture_screen = self.opener.capture_screen
             if sys.platform == 'darwin':
                 adapter.open_path = self.opener.open_path
+            from .terminal import LinuxTerminal
+            terminal = LinuxTerminal(s.effective_terminal_mode(), s.terminal_roots)
             await run_agent(s.server, s.token.get_secret_value(), s.name, self.directory,
                             s.allowed_roots, capabilities=s.capabilities,
                             allowed_apps=s.allowed_apps + (['*'] if s.allow_installed_apps else []), on_event=self.event.emit, adapter=adapter,
-                            permission=s.permission, confirm=self.approvals.confirm if self.approvals else None)
+                            permission=s.permission, confirm=self.approvals.confirm if self.approvals else None, terminal=terminal)
         try:
             asyncio.run(work())
         except asyncio.CancelledError:
@@ -515,8 +517,13 @@ class AgentWindow(QMainWindow):
         except Exception:
             settings = None
             self.log.append('Не удалось загрузить настройки. Проверьте папки и введите настройки заново.')
+        from .terminal_ui import TerminalPanel
+        self.terminal_panel = TerminalPanel()
+        if sys.platform.startswith('linux'):
+            settings_tabs.addTab(self.terminal_panel, 'Терминал Linux')
         self.saved = settings
         if settings:
+            self.terminal_panel.load(settings)
             self.server.setText(settings.server)
             self.name.setText(settings.name)
             self.username.setText(settings.username)
@@ -632,7 +639,9 @@ class AgentWindow(QMainWindow):
                 access_mode=self.access_mode.currentData(), command_permissions={
                     action: choice.currentData() for action, choice in self.command_permissions.items()
                     if choice.currentData() != 'inherit'})
-            if not old or old.server != settings.server:
+            if sys.platform.startswith('linux') and not self.terminal_panel.apply(settings, old):
+                return
+            if not old or old.server != settings.server or old.username != settings.username:
                 settings.token = SecretStr('pending-login-token')
                 settings.auto_connect = False
             set_autostart(settings.autostart)
@@ -726,6 +735,8 @@ class AgentWindow(QMainWindow):
                     if choice.currentData() != 'inherit'})
             if len(self.password.text()) < 10 or not settings.username:
                 raise ValueError("Enter login credentials")
+            if sys.platform.startswith('linux') and not self.terminal_panel.apply(settings, self.saved):
+                return
             set_autostart(settings.autostart)
         except Exception:
             # Pydantic exceptions include input values: never display/log them.
@@ -738,6 +749,12 @@ class AgentWindow(QMainWindow):
     def start_worker(self, settings, password=""):
         if self.worker:
             return
+        if sys.platform.startswith('linux') and settings.terminal_grant != settings.terminal_identity():
+            from .terminal_ui import first_grant
+            first_grant(settings, self)
+            self.terminal_panel.load(settings)
+            save_settings(settings, self.directory)
+        self.saved = settings
         if settings.access_mode == 'full' and settings.permission('capture_screen') != 'deny':
             self.setup_os_permissions()
         self.login_error.clear()

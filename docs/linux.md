@@ -73,3 +73,11 @@ Agent applies local policy. Unknown/ambiguous apps should result in clarificatio
 not invented executables or shell commands. Extend the tool registry with explicit
 schemas for future actions. This client change does not configure or replace the
 Core model or upload data to an additional model provider.
+
+## Command execution 0.5.0
+
+Separate persistent permission under Settings → Терминал Linux. Requires host
+bubblewrap and util-linux prlimit for workspace/user mode. Tested on Nobara with
+bubblewrap 0.11.0. See DESKTOP_AGENT.md for the four access choices, model data
+flow and resource limits. The real acceptance used a temporary project and did
+not grant permanent terminal access to the personal installation.

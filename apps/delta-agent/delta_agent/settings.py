@@ -1,6 +1,7 @@
 """Desktop-only settings. Never import a Core .env or database credentials."""
 import json
 import os
+import sys
 from pathlib import Path
 import tempfile
 from typing import Literal
@@ -56,7 +57,33 @@ class DesktopSettings(BaseModel):
     access_mode: Literal['confirm', 'full'] = 'confirm'
     command_permissions: dict[Action, Literal['allow', 'ask', 'deny']] = Field(default_factory=dict)
 
+    terminal_mode: Literal['off', 'observe', 'workspace', 'user'] = 'off'
+    terminal_roots: list[str] = Field(default_factory=list, max_length=16)
+    terminal_grant: str = ''
+
+    def terminal_identity(self):
+        return self.server + '|' + self.username.strip().casefold()
+
+    def effective_terminal_mode(self):
+        return self.terminal_mode if self.terminal_grant == self.terminal_identity() and sys.platform.startswith('linux') else 'off'
+
+    @field_validator('terminal_roots')
+    @classmethod
+    def valid_terminal_roots(cls, values):
+        roots = [Path(os.path.abspath(Path(value).expanduser())) for value in values]
+        home = Path.home().resolve()
+        if any(p == home or p in home.parents or
+               p.is_relative_to(home / '.delta-agent-desktop') or
+               (home / '.delta-agent-desktop').is_relative_to(p) for p in roots):
+            raise ValueError('Choose project folders, not home, system or Agent configuration')
+        return sorted(set(map(str, roots)))
+
     def permission(self, action):
+        if action in {'run_command', 'command_access'}:
+            if self.command_permissions.get(action) == 'deny':
+                return 'deny'
+            return 'allow' if self.effective_terminal_mode() != 'off' else 'deny'
+
         return self.command_permissions.get(action, 'ask' if self.access_mode == 'confirm' else 'allow')
 
     def enable_full_access(self):
@@ -102,6 +129,8 @@ class DesktopSettings(BaseModel):
         if self.allowed_apps or self.allow_installed_apps:
             result.extend(['open_app', 'close_app', 'minimize_app'])
         result.extend(['capture_screen','workspace_files'])
+        if self.effective_terminal_mode() != 'off':
+            result.extend(['run_command', 'command_access'])
         return [action for action in result if self.permission(action) != "deny"]
 
 

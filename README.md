@@ -53,3 +53,10 @@ Workflow GitHub Actions запускается вручную. Windows runtime �
 [Управление приложениями и описание экрана](docs/DESKTOP_ACTIONS.md)
 
 [Workspace files and permissions](docs/WORKSPACE_FILES.md).
+
+## Linux commands (Agent 0.5.0)
+
+Optional, separately approved command execution through the existing Agent:
+Off / Observe / isolated project / user access. Permissions are saved for the
+server and account; no SSH port is opened. See [permissions and limits](docs/DESKTOP_AGENT.md)
+and [protocol](docs/DEVICE_PROTOCOL.md). Core must be updated before the desktop.
